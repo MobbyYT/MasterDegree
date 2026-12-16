@@ -1,0 +1,3 @@
+psutil>=5.9
+prometheus-client>=0.20
+PyYAML>=6.0

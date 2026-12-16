@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sysmon — моніторинг ресурсів</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--text:#1d2530;--muted:#6b7686;--line:#e3e8ef;--accent:#2563eb;--ok:#16a34a;--warn:#d97706;--crit:#dc2626;--down:#7b8494;--grid:#e8ecf2;--c1:#2563eb;--c2:#16a34a;--c3:#d97706;--c4:#9333ea}
+@media (prefers-color-scheme:dark){:root{--bg:#10151c;--card:#18202b;--text:#e6ebf2;--muted:#8d99ab;--line:#263141;--accent:#5b8def;--ok:#34d27b;--warn:#f0a43a;--crit:#f06060;--down:#6f7a8c;--grid:#232d3b;--c1:#5b8def;--c2:#34d27b;--c3:#f0a43a;--c4:#b57cf0}}
+[data-theme=dark]{--bg:#10151c;--card:#18202b;--text:#e6ebf2;--muted:#8d99ab;--line:#263141;--accent:#5b8def;--ok:#34d27b;--warn:#f0a43a;--crit:#f06060;--down:#6f7a8c;--grid:#232d3b;--c1:#5b8def;--c2:#34d27b;--c3:#f0a43a;--c4:#b57cf0}
+[data-theme=light]{--bg:#f4f6f9;--card:#fff;--text:#1d2530;--muted:#6b7686;--line:#e3e8ef;--accent:#2563eb;--ok:#16a34a;--warn:#d97706;--crit:#dc2626;--down:#7b8494;--grid:#e8ecf2;--c1:#2563eb;--c2:#16a34a;--c3:#d97706;--c4:#9333ea}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;background:var(--bg);color:var(--text)}
+header{display:flex;align-items:center;gap:18px;padding:12px 22px;background:var(--card);border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0;font-weight:650}header h1 span{color:var(--muted);font-weight:400;font-size:13px;margin-left:8px}
+.sum{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+.pill{padding:3px 10px;border-radius:999px;font-size:12.5px;background:var(--bg);border:1px solid var(--line)}
+.pill b{margin-right:4px}.pill.ok b{color:var(--ok)}.pill.warning b{color:var(--warn)}.pill.critical b{color:var(--crit)}.pill.down b{color:var(--down)}
+#clock{color:var(--muted);font-variant-numeric:tabular-nums;min-width:64px;text-align:right}
+.layout{display:grid;grid-template-columns:230px minmax(0,1fr) 340px;gap:16px;padding:16px 22px;align-items:start}
+@media (max-width:1250px){.layout{grid-template-columns:200px 1fr}.right{grid-column:1/-1}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.card h2{margin:0 0 8px;font-size:13px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.hostlist .host{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+.hostlist .host:hover{background:var(--bg)}.hostlist .host.sel{background:var(--bg);border-color:var(--accent)}
+.dot{width:11px;height:11px;border-radius:50%;flex:none;background:var(--down)}
+.dot.ok{background:var(--ok)}.dot.warning{background:var(--warn)}.dot.critical{background:var(--crit);box-shadow:0 0 0 3px rgba(220,38,38,.2)}
+.host .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.host .sub{font-size:12px;color:var(--muted)}
+.tag{font-size:10.5px;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--muted);margin-left:5px;font-weight:400}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;border-top:3px solid var(--ok)}
+.kpi.warning{border-top-color:var(--warn)}.kpi.critical{border-top-color:var(--crit)}.kpi.none{border-top-color:var(--line)}
+.kpi .l{font-size:12px;color:var(--muted)}.kpi .v{font-size:24px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}.kpi .s{font-size:12px;color:var(--muted);min-height:34px}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.chart h2{display:flex;justify-content:space-between}.legend{display:flex;gap:12px;font-size:12px;color:var(--muted);text-transform:none;letter-spacing:0;font-weight:400}
+.legend i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle}
+canvas{width:100%;height:170px;display:block}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
+.actions .t{color:var(--muted);font-size:12.5px;margin-right:4px}
+button{font:inherit;padding:6px 12px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--text);cursor:pointer}
+button:hover{border-color:var(--accent);color:var(--accent)}button.danger:hover{border-color:var(--crit);color:var(--crit)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 6px;border-bottom:1px solid var(--line);font-size:13px}th{color:var(--muted);font-weight:600;font-size:12px}
+.bar{height:8px;border-radius:4px;background:var(--grid);overflow:hidden;min-width:90px}.bar>div{height:100%;background:var(--ok)}.bar>div.warning{background:var(--warn)}.bar>div.critical{background:var(--crit)}
+.alert{display:flex;gap:10px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);margin-bottom:8px;border-left:4px solid var(--warn)}
+.alert.critical{border-left-color:var(--crit)}.alert.pending{opacity:.78;border-left-style:dashed}
+.alert .n{font-weight:600}.alert .m{font-size:12px;color:var(--muted)}
+.badge{font-size:11px;padding:1px 7px;border-radius:999px;color:#fff;background:var(--warn);align-self:flex-start;white-space:nowrap}
+.badge.critical{background:var(--crit)}.badge.pending{background:var(--down)}.badge.resolved{background:var(--ok)}
+.empty{color:var(--muted);padding:8px 2px}.ev{display:flex;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);font-size:12.5px;align-items:flex-start}
+.ev time{color:var(--muted);font-variant-numeric:tabular-nums;flex:none}
+details summary{cursor:pointer;color:var(--muted);font-size:13px}input[type=number]{width:70px;font:inherit;padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--text)}
+.stack>*{margin-bottom:14px}.note{font-size:12px;color:var(--muted)}
+
+.hbtn{padding:5px 11px;font-size:13px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:20}
+.modal.open{display:flex}.dlg{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:12px;width:min(860px,94vw);max-height:90vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.dlg header{padding:14px 18px;border-bottom:1px solid var(--line);background:transparent}.dlg header h3{margin:0;font-size:17px}
+.tabs{display:flex;gap:4px;padding:8px 14px 0;border-bottom:1px solid var(--line)}.tabs button{border:none;border-bottom:3px solid transparent;border-radius:0;background:none;padding:8px 12px;color:var(--muted)}
+.tabs button.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}.tab{display:none;padding:16px 18px;overflow:auto}.tab.on{display:block}
+.dlg footer{padding:12px 18px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:center}.dlg footer .msg{flex:1;font-size:13px}.msg.err{color:var(--crit)}.msg.ok{color:var(--ok)}
+.row{display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap}.row label{min-width:190px;color:var(--muted)}
+input[type=text],input[type=password],input[type=url],select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);min-width:200px}
+.primary{background:var(--accent);color:#fff;border-color:var(--accent)}.primary:hover{color:#fff;opacity:.9}
+.hrow{display:grid;grid-template-columns:150px 1fr 160px 34px;gap:8px;margin-bottom:8px}.hrow input{min-width:0;width:100%}
+.hint{font-size:12px;color:var(--muted);margin:4px 0 12px}h4{margin:14px 0 8px;font-size:14px}
+.kpi .tp{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text);opacity:.85}
+.tscroll{max-height:200px;overflow:auto}.tscroll table td,.tscroll table th{padding:4px 6px}
+.kd{font-size:10.5px;border-radius:4px;padding:1px 6px;background:var(--bg);border:1px solid var(--line);color:var(--muted)}
+.tv{font-variant-numeric:tabular-nums;font-weight:600;text-align:right;white-space:nowrap}.tv.warning{color:var(--warn)}.tv.critical{color:var(--crit)}
+.pgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+@media (max-width:1100px){.pgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pp h3{margin:0 0 8px;font-size:13px;font-weight:650}.pp h3 span{color:var(--muted);font-weight:400;margin-left:4px}
+.pr{margin-bottom:9px}.pn{display:flex;justify-content:space-between;gap:8px;font-size:13px}.pn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pn i{color:var(--muted);font-style:normal;font-size:11.5px}.pn b{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+.pr .bar{height:5px;min-width:0;margin-top:3px}.bar.acc>div{background:var(--accent)}.ps{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.empty-big{padding:50px 20px;text-align:center;color:var(--muted)}.empty-big button{margin-top:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Sysmon<span>моніторинг ресурсів комп’ютерної системи</span></h1>
+  <div class="sum" id="sum"></div>
+  <div id="clock"></div>
+  <button class="hbtn" id="b_export" style="display:none" title="Завантажити історію вибраного вузла у форматі CSV">Експорт CSV</button>
+  <button class="hbtn primary" id="b_settings" style="display:none">Налаштування</button>
+  <button class="hbtn danger" id="b_quit" style="display:none">Вийти</button>
+</header>
+<div class="layout">
+  <aside class="stack">
+    <div class="card hostlist"><h2>Вузли</h2><div id="hosts"></div></div>
+    <div class="card note">Пороги та тривалість <b>for</b> збігаються з правилами Prometheus (розділ 2); <b>for</b> тут скорочено для наочності. Вузли з позначкою «демо» імітуються.</div>
+  </aside>
+  <main>
+    <div class="actions" id="actions"></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="charts">
+      <div class="card chart"><h2>Процесор <span class="legend"><span><i style="background:var(--c1)"></i>CPU, %</span><span><i style="background:var(--c3)"></i>поріг 90 %</span></span></h2><canvas id="c_cpu"></canvas></div>
+      <div class="card chart"><h2>Пам’ять <span class="legend"><span><i style="background:var(--c2)"></i>використано, %</span><span><i style="background:var(--c3)"></i>поріг 90 %</span></span></h2><canvas id="c_mem"></canvas></div>
+      <div class="card chart"><h2>Диск <span class="legend"><span><i style="background:var(--c4)"></i>зайнятість, %</span><span><i style="background:var(--c1)"></i>заповненість, %</span></span></h2><canvas id="c_disk"></canvas></div>
+      <div class="card chart"><h2>Мережа <span class="legend"><span><i style="background:var(--c1)"></i>прийом</span><span><i style="background:var(--c2)"></i>передача</span></span></h2><canvas id="c_net"></canvas></div>
+      <div class="card chart"><h2>Температура <span class="legend"><span><i style="background:var(--c1)"></i>CPU</span><span><i style="background:var(--c2)"></i>GPU</span><span><i style="background:var(--c4)"></i>диск</span><span><i style="background:var(--c3)"></i>поріг</span></span></h2><canvas id="c_temp"></canvas></div>
+      <div class="card"><h2>Датчики температури</h2><div id="temps"></div></div>
+    </div>
+    <div class="card" style="margin-top:14px"><h2>Хто навантажує пристрої <span class="legend" id="p_meta"></span></h2><div class="pgrid" id="procs"></div></div>
+    <div class="card" style="margin-top:14px"><h2>Файлові системи</h2><table id="fs"></table></div>
+  </main>
+  <aside class="right stack">
+    <div class="card"><h2>Активні сповіщення</h2><div id="alerts"></div></div>
+    <div class="card"><h2>Журнал подій</h2><div id="events"></div></div>
+    <div class="card"><details><summary>Правила сповіщень</summary><table id="rules" style="margin-top:8px"></table></details></div>
+  </aside>
+</div>
+<div class="modal" id="modal"><div class="dlg">
+  <header><h3>Налаштування</h3></header>
+  <div class="tabs" id="tabs"><button data-t="t_hosts" class="on">Вузли</button><button data-t="t_rules">Правила</button><button data-t="t_notify">Сповіщення</button><button data-t="t_gen">Загальні</button><button data-t="t_about">Про програму</button></div>
+  <div class="tab on" id="t_hosts">
+    <h4>Цей комп’ютер</h4>
+    <div class="row"><label>Вбудований агент</label><input type="checkbox" id="s_local"> <span>збирати метрики цього комп’ютера</span></div>
+    <div class="row"><label>Порт агента</label><input type="number" id="s_localport" min="1024" max="65535" style="width:90px"></div>
+    <h4>Віддалені вузли</h4>
+    <div class="hint">Додайте комп’ютери, на яких запущено sysmon-agent. Адреса має вигляд http://192.168.1.10:9110/metrics. Поле «логін:пароль» — лише якщо на агенті ввімкнено автентифікацію.</div>
+    <div class="hrow" style="font-size:12px;color:var(--muted)"><span>Назва</span><span>Адреса агента</span><span>логін:пароль</span><span></span></div>
+    <div id="s_hosts"></div><button id="s_addhost">+ Додати вузол</button>
+    <h4>Демонстрація</h4>
+    <div class="row"><label>Демо-режим</label><input type="checkbox" id="s_demo"> <span>додати два імітованих вузли (web-01, db-01) із кнопками відмов</span></div>
+  </div>
+  <div class="tab" id="t_rules">
+    <div class="row"><button id="p_demo">Профіль «Демонстрація» (for 20 с)</button><button id="p_prod">Профіль «Робочий» (for як у Prometheus)</button></div>
+    <div class="hint">Пороги збігаються з правилами розділу 2. Тривалість for — час, протягом якого умова має виконуватись безперервно, щоб сповіщення спрацювало.</div>
+    <table id="s_rules"></table>
+  </div>
+  <div class="tab" id="t_notify">
+    <h4>Telegram</h4>
+    <div class="row"><label>Надсилати сповіщення</label><input type="checkbox" id="s_tg"></div>
+    <div class="row"><label>Токен бота</label><input type="password" id="s_token" placeholder="" autocomplete="off"> <span class="hint" id="s_tokenhint" style="margin:0"></span></div>
+    <div class="row"><label>Chat ID</label><input type="text" id="s_chat" placeholder="123456789"></div>
+    <div class="row"><label>Повідомляти про відновлення</label><input type="checkbox" id="s_tgres"></div>
+    <div class="row"><button id="s_test">Надіслати тестове повідомлення</button><span id="s_testres" class="hint" style="margin:0"></span></div>
+    <div class="hint">Токен створюється у @BotFather. Він зберігається лише локально у файлі налаштувань і ніколи не показується в інтерфейсі.</div>
+    <h4>Звук</h4>
+    <div class="row"><label>Звуковий сигнал у вікні</label><input type="checkbox" id="s_sound"> <span>коротко подавати сигнал при новому сповіщенні</span></div>
+  </div>
+  <div class="tab" id="t_gen">
+    <div class="row"><label>Інтервал опитування, с</label><input type="number" id="s_poll" min="0.5" max="60" step="0.5" style="width:90px"></div>
+    <div class="row"><label>Тема</label><select id="s_theme"><option value="auto">як у системі</option><option value="light">світла</option><option value="dark">темна</option></select></div>
+    <div class="row"><label>Закривати програму разом із вікном</label><input type="checkbox" id="s_exit"></div>
+    <div class="row"><label>Порт інтерфейсу</label><input type="number" id="s_uiport" min="1024" max="65535" style="width:90px"> <span class="hint" style="margin:0">набуде чинності після перезапуску</span></div>
+  </div>
+  <div class="tab" id="t_about"><div id="s_about"></div></div>
+  <footer><span class="msg" id="s_msg"></span><button id="s_cancel">Закрити</button><button class="primary" id="s_save">Зберегти</button></footer>
+</div></div>
+<script>
+const $=id=>document.getElementById(id);
+let sel=null,state=null,hist=[],procs=null;
+const fmtB=(b)=>{if(b==null)return'—';const u=['Б/с','КБ/с','МБ/с','ГБ/с'];let i=0;while(b>=1024&&i<3){b/=1024;i++}return b.toFixed(b<10?1:0)+' '+u[i]};
+const fmtBit=(b)=>{if(b==null)return'—';const u=['біт/с','Кбіт/с','Мбіт/с','Гбіт/с'];let i=0;while(b>=1000&&i<3){b/=1000;i++}return b.toFixed(b<10?1:0)+' '+u[i]};
+const fmtSize=(b)=>{const u=['Б','КБ','МБ','ГБ','ТБ'];let i=0;while(b>=1024&&i<4){b/=1024;i++}return b.toFixed(b<10?1:0)+' '+u[i]};
+const pct=v=>v==null?'—':v.toFixed(v<10?1:0)+' %';
+const T=ts=>new Date(ts*1000).toLocaleTimeString('uk-UA',{hour12:false});
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function ruleOf(id){return state.rules.find(r=>r.id===id)}
+function level(v,warnId,critId){const w=ruleOf(warnId);if(v==null)return'none';if(critId&&v>ruleOf(critId).threshold)return'critical';return v>w.threshold?'warning':''}
+function esc(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
+
+function chart(cv,series,o){
+  const dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*dpr;cv.height=h*dpr;
+  const g=cv.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,w,h);
+  const R=8,Tp=8,B=18,ph=h-Tp-B;
+  const pts=series[0].v.length;
+  let mx=o.max,mn=o.min??0;
+  if(mx==null){mx=Math.max(o.floor||1e-9,...series.flatMap(s=>s.v.filter(x=>x!=null)));mx*=1.15}
+  g.font='11px system-ui';
+  const L=Math.max(44,Math.ceil(Math.max(...[0,1,2,3,4].map(i=>g.measureText(o.fmt(mn+(mx-mn)*i/4)).width)))+10),pw=w-L-R;g.fillStyle=css('--muted');g.strokeStyle=css('--grid');g.lineWidth=1;
+  for(let i=0;i<=4;i++){const y=Tp+ph-ph*i/4;g.beginPath();g.moveTo(L,y);g.lineTo(w-R,y);g.stroke();g.textAlign='right';g.fillText(o.fmt(mn+(mx-mn)*i/4),L-5,y+4)}
+  if(hist.length>1){g.fillStyle=css('--muted');[[0,'left',L],[.5,'center',L+pw/2],[1,'right',w-R]].forEach(([f,al,x])=>{g.textAlign=al;g.fillText(T(hist[Math.round((hist.length-1)*f)].t),x,h-4)})}
+  if(o.thr!=null){const y=Tp+ph-ph*(o.thr-mn)/(mx-mn);g.setLineDash([5,4]);g.strokeStyle=css('--warn');g.beginPath();g.moveTo(L,y);g.lineTo(w-R,y);g.stroke();g.setLineDash([])}
+  if(pts<2){g.fillStyle=css('--muted');g.textAlign='center';g.fillText('збір даних…',w/2,h/2);return}
+  const N=Math.max(pts,60);
+  for(const s of series){g.beginPath();g.strokeStyle=css(s.c);g.lineWidth=2;let st=false;
+    s.v.forEach((val,i)=>{if(val==null){st=false;return}const x=L+pw*(i+(N-pts))/(N-1),y=Tp+ph-ph*Math.min(1,Math.max(0,(val-mn)/(mx-mn)));if(!st){g.moveTo(x,y);st=true}else g.lineTo(x,y)});g.stroke()}
+}
+
+function render(){
+  if(!state)return;
+  const H=state.hosts;
+  if(!H.length){$('hosts').innerHTML='<div class="empty">Вузлів немає</div>';$('kpis').innerHTML='';$('actions').innerHTML='';$('alerts').innerHTML='<div class="empty">Активних сповіщень немає</div>';document.querySelector('main').insertAdjacentHTML('afterbegin','');$('fs').innerHTML='<tr><td class="empty-big">Додайте вузол для моніторингу<br><button onclick="openSettings()">Відкрити налаштування</button></td></tr>';['c_cpu','c_mem','c_disk','c_net'].forEach(i=>{const c=$(i);c.getContext('2d').clearRect(0,0,c.width,c.height)});return}if(!sel||!H.find(h=>h.name===sel))sel=H[0].name;
+  const cnt={ok:0,warning:0,critical:0,down:0};H.forEach(h=>{cnt[h.level]=(cnt[h.level]||0)+1});
+  $('sum').innerHTML=`<span class="pill">Вузлів: <b>${H.length}</b></span><span class="pill ok"><b>${cnt.ok}</b>у нормі</span><span class="pill warning"><b>${cnt.warning}</b>попередження</span><span class="pill critical"><b>${cnt.critical}</b>критично</span><span class="pill down"><b>${cnt.down}</b>недоступні</span>`;
+  $('hosts').innerHTML=H.map(h=>{const l=h.last||{};const demo=h.name.includes('(демо)');const nm=h.name.replace(' (демо)','');
+    return `<div class="host ${h.name===sel?'sel':''}" data-n="${esc(h.name)}"><span class="dot ${h.level}"></span><div style="min-width:0"><div class="nm">${esc(nm)}${demo?'<span class="tag">демо</span>':''}</div><div class="sub">${h.up?`CPU ${pct(l.cpu)} · RAM ${pct(l.mem)}`:'недоступний'}</div></div></div>`}).join('');
+  document.querySelectorAll('.host').forEach(e=>e.onclick=()=>{sel=e.dataset.n;procs=null;render();Promise.all([loadHist(),loadProcs()]).then(render)});
+  const h=H.find(x=>x.name===sel),l=h.last||{};
+  $('actions').innerHTML=h.actions.length?`<span class="t">Демонстрація:</span>`+h.actions.map(a=>`<button class="${a.id==='kill'?'danger':''}" data-a="${a.id}">${a.label}</button>`).join(''):'';
+  document.querySelectorAll('#actions button').forEach(b=>b.onclick=()=>fetch('/api/control',{method:'POST',body:JSON.stringify({host:sel,action:b.dataset.a})}).then(tick));
+  const up=h.up,tr=ruleOf('HighTemperature');
+  const K=[['CPU',pct(l.cpu),`ядер: ${l.ncpu??'—'} · load ${l.load1!=null?l.load1.toFixed(2):'—'}`,level(l.cpu,'HighCpuUsage')],
+   ['Пам’ять',pct(l.mem),l.mem_total?`${fmtSize(l.mem_total-l.mem_avail)} з ${fmtSize(l.mem_total)}`:'',level(l.mem,'HighMemoryUsage','MemoryCritical')],
+   ['Диск (макс.)',pct(l.fs_max),l.fs_max_mount?`розділ ${esc(l.fs_max_mount)}`:'',level(l.fs_max,'DiskAlmostFull')],
+   ['Зайнятість диска',pct(l.disk_busy),`↓ ${fmtB(l.disk_read)} ↑ ${fmtB(l.disk_write)}`,level(l.disk_busy,'DiskSaturated')],
+   ['Мережа ↓',fmtBit(l.net_rx),`↑ ${fmtBit(l.net_tx)}`,l.net_rx==null?'none':''],
+   ['Помилки мережі',l.net_err==null?'—':l.net_err.toFixed(1)+' пак/с',`процесів: ${l.procs!=null?Math.round(l.procs):'—'}`,l.net_err>0?'warning':l.net_err==null?'none':''],
+   ['Температура CPU',(l.temp_cpu??l.temp_max)==null?'—':(l.temp_cpu??l.temp_max).toFixed(0)+' °C',tempSub(l),l.temp_max==null?'none':(tr&&l.temp_max>tr.threshold?'warning':'')]];
+  const TP=topProcs();K[0][2]+=TP.cpu;K[1][2]+=TP.mem;K[3][2]+=TP.disk;K[4][2]+=TP.net;
+  $('kpis').innerHTML=K.map(k=>`<div class="kpi ${up?k[3]:'none'}"><div class="l">${k[0]}</div><div class="v">${up?k[1]:'—'}</div><div class="s">${up?k[2]:'агент не відповідає'}</div></div>`).join('');
+  $('fs').innerHTML='<tr><th>Точка монтування</th><th>Тип</th><th>Розмір</th><th>Заповнено</th><th style="width:40%"></th></tr>'+((l.fs||[]).map(f=>{const lv=f.used_pct>ruleOf('DiskAlmostFull').threshold?'warning':'';return `<tr><td>${esc(f.mount)}</td><td>${esc(f.fstype)}</td><td>${fmtSize(f.size)}</td><td>${f.used_pct.toFixed(1)} %</td><td><div class="bar"><div class="${lv}" style="width:${f.used_pct}%"></div></div></td></tr>`}).join('')||'<tr><td colspan=5 class="empty">немає даних</td></tr>');
+  renderTemps(l,h);renderProcs(l,h);
+  // сповіщення
+  const A=state.alerts;
+  $('alerts').innerHTML=A.length?A.map(a=>`<div class="alert ${a.severity} ${a.status}"><span class="badge ${a.status==='pending'?'pending':a.severity}">${a.status==='pending'?'очікує':a.severity==='critical'?'критично':'увага'}</span><div><div class="n">${esc(a.name)}</div><div class="m">${esc(a.host.replace(' (демо)',''))} · ${a.value==null||a.rule==='HostDown'?'':a.value.toFixed(1)+a.unit+' · '}${a.status==='pending'?`ще ${Math.max(0,Math.ceil(a.for_s-(state.now-a.since)))} с до сповіщення`:'з '+T(a.since)}</div></div></div>`).join(''):'<div class="empty">Активних сповіщень немає</div>';
+  $('rules').innerHTML='<tr><th>Правило</th><th>Поріг</th><th>for, с</th></tr>'+state.rules.map(r=>`<tr><td>${esc(r.name)}</td><td><input type="number" data-r="${r.id}" data-k="threshold" value="${r.threshold}" ${r.id==='HostDown'?'disabled':''}></td><td><input type="number" data-r="${r.id}" data-k="for_s" value="${r.for_s}"></td></tr>`).join('');
+  document.querySelectorAll('#rules input').forEach(i=>i.onchange=()=>fetch('/api/rules',{method:'POST',body:JSON.stringify({id:i.dataset.r,[i.dataset.k]:+i.value})}));
+  drawCharts();
+}
+function tempSub(l){const p=[['CPU',l.temp_cpu],['GPU',l.temp_gpu],['диск',l.temp_disk]].filter(x=>x[1]!=null).map(x=>x[0]+' '+x[1].toFixed(0));return p.length?p.join(' · '):(l.temp_max==null?'датчики недоступні':'')}
+const KIND={cpu:'CPU',gpu:'GPU',disk:'диск',other:'інше'};
+function renderTemps(l,h){
+  const t=l.temps||[],tr=ruleOf('HighTemperature'),thr=tr?tr.threshold:85;
+  if(!h.up){$('temps').innerHTML='<div class="empty">агент не відповідає</div>';return}
+  if(!t.length){$('temps').innerHTML='<div class="empty">Датчики температури недоступні. <span class="note">Windows: запустіть Sysmon від імені адміністратора та/або запустіть LibreHardwareMonitor (дає температуру CPU, GPU, плати). Linux: встановіть lm-sensors.</span></div>';return}
+  $('temps').innerHTML='<div class="tscroll"><table>'+t.map(x=>{const lv=x.value>thr?'critical':x.value>thr-10?'warning':'';const nm=x.sensor.includes('/')?x.sensor.slice(x.sensor.indexOf('/')+1):x.sensor;
+    return `<tr><td><span class="kd">${KIND[x.kind]||x.kind}</span></td><td>${esc(nm)}</td><td class="tv ${lv}">${x.value.toFixed(0)} °C</td></tr>`}).join('')+'</table></div>'}
+function pRow(p,main,frac,sub){return `<div class="pr" title="${esc(p.name)} · PID ${p.pid}${p.n>1?' (+ ще '+(p.n-1)+' з такою назвою)':''}"><div class="pn"><span>${esc(p.name)}${p.n>1?`<i> ×${p.n}</i>`:''}</span><b>${main}</b></div><div class="bar acc"><div style="width:${Math.max(2,Math.min(100,frac))}%"></div></div>${sub?`<div class="ps">${sub}</div>`:''}</div>`}
+function pPanel(title,ctx,rows,empty){return `<div class="pp"><h3>${title}<span>${ctx||''}</span></h3>${rows.length?rows.join(''):`<div class="empty">${empty||'активних немає'}</div>`}</div>`}
+function topProcs(){const o={cpu:'',mem:'',disk:'',net:''};if(!procs||procs.error)return o;
+  const f=(p,t)=>p?`<span class="tp">▸ ${esc(p.name)} ${t}</span>`:'';
+  o.cpu=f((procs.cpu||[])[0],pct(((procs.cpu||[])[0]||{}).value));o.mem=f((procs.memory||[])[0],fmtSize(((procs.memory||[])[0]||{}).rss||0));
+  const d=(procs.disk||[])[0];o.disk=f(d,d?fmtB(d.read+d.write):'');const n=(procs.network||[])[0];o.net=f(n,n?n.established+' з’єдн.':'');return o}
+function renderProcs(l,h){
+  const el=$('procs');
+  if(!h.up){el.innerHTML='<div class="empty" style="grid-column:1/-1">агент не відповідає</div>';$('p_meta').textContent='';return}
+  if(!procs){el.innerHTML='<div class="empty" style="grid-column:1/-1">завантаження…</div>';return}
+  if(procs.error){el.innerHTML=`<div class="empty" style="grid-column:1/-1">${esc(procs.error)}</div>`;$('p_meta').textContent='';return}
+  $('p_meta').textContent=`усього процесів: ${procs.processes} · процеси з однаковою назвою об’єднано`;
+  const dmax=Math.max(1,...(procs.disk||[]).map(p=>p.read+p.write)),nmax=Math.max(1,...(procs.network||[]).map(p=>p.established));
+  el.innerHTML=
+    pPanel('Процесор',l.cpu!=null?'всього '+pct(l.cpu):'',(procs.cpu||[]).map(p=>pRow(p,pct(p.value),p.value)),'простій')+
+    pPanel('Пам’ять',l.mem!=null?'всього '+pct(l.mem):'',(procs.memory||[]).map(p=>pRow(p,fmtSize(p.rss),p.pct,p.pct.toFixed(1)+' % від RAM')))+
+    pPanel('Диск',l.disk_busy!=null?'зайнятість '+pct(l.disk_busy):'',(procs.disk||[]).map(p=>pRow(p,fmtB(p.read+p.write),100*(p.read+p.write)/dmax,'↓ читання '+fmtB(p.read)+' · ↑ запис '+fmtB(p.write))),'обмін з диском мінімальний')+
+    pPanel('Мережа',l.net_rx!=null?'↓ '+fmtBit(l.net_rx):'',(procs.network||[]).map(p=>pRow(p,p.established+' з’єдн.',100*p.established/nmax,esc((p.remotes||[]).join(', ')))),procs.network_note||'зовнішніх з’єднань немає')+
+    ''}
+function drawCharts(){
+  if(!hist.length||!state)return;const a=k=>hist.map(p=>p[k]);
+  const thr=id=>ruleOf(id).threshold;
+  chart($('c_cpu'),[{v:a('cpu'),c:'--c1'}],{max:100,fmt:v=>v.toFixed(0)+'%',thr:thr('HighCpuUsage')});
+  chart($('c_mem'),[{v:a('mem'),c:'--c2'}],{max:100,fmt:v=>v.toFixed(0)+'%',thr:thr('HighMemoryUsage')});
+  chart($('c_disk'),[{v:a('disk_busy'),c:'--c4'},{v:a('fs_max'),c:'--c1'}],{max:100,fmt:v=>v.toFixed(0)+'%',thr:thr('DiskAlmostFull')});
+  chart($('c_net'),[{v:a('net_rx'),c:'--c1'},{v:a('net_tx'),c:'--c2'}],{fmt:v=>fmtBit(v),floor:1000});
+  const tr=ruleOf('HighTemperature');
+  chart($('c_temp'),[{v:a('temp_cpu'),c:'--c1'},{v:a('temp_gpu'),c:'--c2'},{v:a('temp_disk'),c:'--c4'}],{min:20,max:100,fmt:v=>v.toFixed(0)+'°',thr:tr?tr.threshold:null});
+  if(hist.length>1&&!hist.some(p=>p.temp_cpu!=null||p.temp_gpu!=null||p.temp_disk!=null)){const cv=$('c_temp'),g=cv.getContext('2d');g.fillStyle=css('--muted');g.textAlign='center';g.font='12px system-ui';g.fillText('датчики температури недоступні',cv.clientWidth/2,cv.clientHeight/2)}
+}
+async function loadHist(){const r=await fetch('/api/history?host='+encodeURIComponent(sel));hist=r.ok?await r.json():[]}
+async function loadEvents(){const e=await (await fetch('/api/events')).json();
+  $('events').innerHTML=e.length?e.slice(0,12).map(x=>`<div class="ev"><time>${T(x.t)}</time><span class="badge ${x.state==='resolved'?'resolved':x.severity}">${x.state==='resolved'?'норма':x.severity==='critical'?'крит.':'увага'}</span><span>${esc(x.summary)}</span></div>`).join(''):'<div class="empty">Подій ще не було</div>'}
+async function loadProcs(){if(!sel)return;const n=sel;try{const r=await fetch('/api/processes?host='+encodeURIComponent(n));const j=await r.json();if(n===sel)procs=j}catch(e){procs={error:'немає зв’язку з програмою'}}}
+async function tick(){try{state=await (await fetch('/api/state')).json();if(!sel)sel=state.hosts[0].name;await Promise.all([loadHist(),loadEvents(),loadProcs()]);render()}catch(e){console.error(e)}}
+setInterval(()=>{$('clock').textContent=new Date().toLocaleTimeString('uk-UA',{hour12:false})},500);
+window.addEventListener('resize',drawCharts);
+tick();setInterval(tick,2000);
+
+// ======================= налаштування =======================
+let cfg=null,HAS_APP=false,lastEv=0,audio=null;
+const PROD_FOR={HostDown:60,HighCpuUsage:300,HighMemoryUsage:300,MemoryCritical:120,DiskAlmostFull:600,DiskSaturated:600,NetworkErrors:600,HighTemperature:300,CpuAnomaly:300,TempAnomaly:300};
+const DEMO_FOR={HostDown:6,HighCpuUsage:20,HighMemoryUsage:20,MemoryCritical:10,DiskAlmostFull:20,DiskSaturated:20,NetworkErrors:20,HighTemperature:20,CpuAnomaly:10,TempAnomaly:10};
+function applyTheme(t){if(t&&t!=='auto')document.documentElement.dataset.theme=t;else delete document.documentElement.dataset.theme;drawCharts()}
+function hostRow(h){return `<div class="hrow"><input type="text" class="hn" value="${esc(h.name||'')}" placeholder="srv-01"><input type="text" class="hu" value="${esc(h.url||'')}" placeholder="http://192.168.1.10:9110/metrics"><input type="password" class="ha" value="${esc(h.auth||'')}" placeholder="необов’язково" autocomplete="off"><button class="hd" title="Видалити">×</button></div>`}
+function bindHostDel(){document.querySelectorAll('.hd').forEach(b=>b.onclick=()=>b.parentElement.remove())}
+async function openSettings(){
+  cfg=await (await fetch('/api/settings')).json(); const info=await (await fetch('/api/info')).json();
+  $('s_local').checked=cfg.local_agent.enabled;$('s_localport').value=cfg.local_agent.port;$('s_demo').checked=cfg.demo_mode;
+  $('s_hosts').innerHTML=cfg.hosts.map(hostRow).join('');bindHostDel();
+  $('s_rules').innerHTML='<tr><th>Увімк.</th><th>Правило</th><th>Поріг</th><th>for, с</th></tr>'+state.rules.map(r=>{const c=cfg.rules[r.id]||r;return `<tr><td><input type="checkbox" data-r="${r.id}" data-k="enabled" ${c.enabled!==false?'checked':''}></td><td>${esc(r.name)}</td><td><input type="number" data-r="${r.id}" data-k="threshold" value="${c.threshold}" ${r.id==='HostDown'?'disabled':''}> ${r.unit}</td><td><input type="number" data-r="${r.id}" data-k="for_s" value="${c.for_s}"></td></tr>`}).join('');
+  $('s_tg').checked=cfg.telegram.enabled;$('s_chat').value=cfg.telegram.chat_id;$('s_tgres').checked=cfg.telegram.notify_resolved;$('s_token').value='';
+  $('s_token').placeholder=cfg.telegram.token_set?'•••••••• збережено (залиште порожнім, щоб не змінювати)':'123456:ABC-DEF…';
+  $('s_sound').checked=cfg.ui.sound;$('s_poll').value=cfg.poll_interval;$('s_theme').value=cfg.ui.theme;$('s_exit').checked=cfg.ui.exit_on_close;$('s_uiport').value=cfg.ui.port;
+  $('s_about').innerHTML=`<table><tr><td>Версія</td><td>${esc(info.version)}</td></tr><tr><td>Папка даних</td><td>${esc(info.data_dir)}</td></tr><tr><td>Платформа / Python</td><td>${esc(info.platform)} / ${esc(info.python)}</td></tr><tr><td>Працює</td><td>${Math.round(info.uptime_s/60)} хв</td></tr><tr><td>Порт інтерфейсу</td><td>${info.port}</td></tr><tr><td>Останні сповіщення Telegram</td><td>${info.notifications.length?info.notifications.map(n=>T(n.t)+' — '+(n.ok?'ок':'помилка: '+esc(n.msg))).join('<br>'):'—'}</td></tr></table>`;
+  $('s_msg').textContent='';$('s_msg').className='msg';$('modal').classList.add('open')}
+function collect(){
+  const hosts=[...document.querySelectorAll('#s_hosts .hrow')].map(r=>({name:r.querySelector('.hn').value.trim(),url:r.querySelector('.hu').value.trim(),auth:r.querySelector('.ha').value})).filter(h=>h.name||h.url);
+  const rules={};document.querySelectorAll('#s_rules input').forEach(i=>{const o=rules[i.dataset.r]=rules[i.dataset.r]||{};o[i.dataset.k]=i.type==='checkbox'?i.checked:+i.value});
+  return {poll_interval:+$('s_poll').value,local_agent:{enabled:$('s_local').checked,port:+$('s_localport').value},demo_mode:$('s_demo').checked,hosts,rules,
+    telegram:{enabled:$('s_tg').checked,token:$('s_token').value,chat_id:$('s_chat').value.trim(),notify_resolved:$('s_tgres').checked},
+    ui:{sound:$('s_sound').checked,theme:$('s_theme').value,exit_on_close:$('s_exit').checked,port:+$('s_uiport').value}}}
+async function saveSettings(){
+  const r=await fetch('/api/settings',{method:'POST',body:JSON.stringify(collect())});const j=await r.json();
+  if(!r.ok){$('s_msg').textContent=j.error||'Помилка';$('s_msg').className='msg err';return false}
+  cfg=j;applyTheme(j.ui.theme);$('s_msg').textContent='Збережено';$('s_msg').className='msg ok';sel=null;tick();return true}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id===b.dataset.t))});
+$('b_settings').onclick=openSettings;$('s_cancel').onclick=()=>$('modal').classList.remove('open');$('s_save').onclick=async()=>{if(await saveSettings())setTimeout(()=>$('modal').classList.remove('open'),600)};
+$('s_addhost').onclick=()=>{$('s_hosts').insertAdjacentHTML('beforeend',hostRow({}));bindHostDel()};
+$('p_demo').onclick=()=>document.querySelectorAll('#s_rules input[data-k=for_s]').forEach(i=>i.value=DEMO_FOR[i.dataset.r]??i.value);
+$('p_prod').onclick=()=>document.querySelectorAll('#s_rules input[data-k=for_s]').forEach(i=>i.value=PROD_FOR[i.dataset.r]??i.value);
+$('s_test').onclick=async()=>{$('s_testres').textContent='Надсилаю…';if(!await saveSettings()){$('s_testres').textContent='';return}const j=await (await fetch('/api/notify/test',{method:'POST',body:'{}'})).json();$('s_testres').textContent=(j.ok?'✓ ':'✗ ')+j.message;$('s_testres').style.color=j.ok?'var(--ok)':'var(--crit)'};
+$('b_export').onclick=()=>{if(sel)location.href='/api/export?host='+encodeURIComponent(sel)};
+$('b_quit').onclick=async()=>{if(confirm('Закрити Sysmon? Моніторинг буде зупинено.')){await fetch('/api/quit',{method:'POST',body:'{}'});document.body.innerHTML='<div class="empty-big" style="margin-top:20vh">Sysmon зупинено. Це вікно можна закрити.</div>'}};
+function beep(n){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();for(let i=0;i<n;i++){const o=audio.createOscillator(),g=audio.createGain();o.connect(g);g.connect(audio.destination);o.frequency.value=n>1?880:660;g.gain.setValueAtTime(.12,audio.currentTime+i*.25);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+i*.25+.2);o.start(audio.currentTime+i*.25);o.stop(audio.currentTime+i*.25+.22)}}catch(e){}}
+const _loadEvents=loadEvents;loadEvents=async function(){const e=await (await fetch('/api/events')).json();
+  if(cfg&&cfg.ui&&cfg.ui.sound&&lastEv&&e.length&&e[0].t>lastEv&&e[0].state==='firing')beep(e[0].severity==='critical'?2:1);if(e.length)lastEv=Math.max(lastEv,e[0].t);else if(!lastEv)lastEv=Date.now()/1000;
+  $('events').innerHTML=e.length?e.slice(0,12).map(x=>`<div class="ev"><time>${T(x.t)}</time><span class="badge ${x.state==='resolved'?'resolved':x.severity}">${x.state==='resolved'?'норма':x.severity==='critical'?'крит.':'увага'}</span><span>${esc(x.summary)}</span></div>`).join(''):'<div class="empty">Подій ще не було</div>'};
+(async()=>{try{const r=await fetch('/api/settings');if(r.ok){HAS_APP=true;cfg=await r.json();applyTheme(cfg.ui.theme);['b_export','b_settings','b_quit'].forEach(i=>$(i).style.display='');
+  addEventListener('pagehide',()=>navigator.sendBeacon('/api/closing','{}'))}}catch(e){}})();
+</script>
+</body>
+</html>

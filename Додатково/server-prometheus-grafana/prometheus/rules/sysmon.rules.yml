@@ -1,0 +1,96 @@
+groups:
+  - name: sysmon-recording
+    interval: 15s
+    rules:
+      - record: sysmon:cpu_utilization:percent
+        expr: 100 * (1 - avg by (instance) (rate(sysmon_cpu_seconds_total{mode="idle"}[1m])))
+      - record: sysmon:memory_utilization:percent
+        expr: 100 * (1 - sysmon_memory_available_bytes / sysmon_memory_total_bytes)
+      - record: sysmon:filesystem_utilization:percent
+        expr: 100 * (1 - sysmon_filesystem_avail_bytes / sysmon_filesystem_size_bytes)
+      - record: sysmon:disk_busy:percent
+        expr: 100 * rate(sysmon_disk_io_time_seconds_total[1m])
+
+  - name: sysmon-alerts
+    rules:
+      - alert: AgentDown
+        expr: up{job="sysmon-agent"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Агент недоступний: {{ $labels.instance }}"
+          description: "Prometheus не отримує метрик від {{ $labels.instance }} понад 1 хв."
+
+      - alert: HighCpuUsage
+        expr: sysmon:cpu_utilization:percent > 90
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Високе навантаження CPU на {{ $labels.instance }}"
+          description: "Використання процесора {{ $value | printf \"%.1f\" }} % протягом 5 хв."
+
+      - alert: HighMemoryUsage
+        expr: sysmon:memory_utilization:percent > 90
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Висока зайнятість пам'яті на {{ $labels.instance }}"
+          description: "Використано {{ $value | printf \"%.1f\" }} % пам'яті."
+
+      - alert: MemoryCritical
+        expr: sysmon:memory_utilization:percent > 95
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Критичний дефіцит пам'яті на {{ $labels.instance }}"
+          description: "Використано {{ $value | printf \"%.1f\" }} % пам'яті."
+
+      - alert: DiskAlmostFull
+        expr: sysmon:filesystem_utilization:percent > 90
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Диск майже заповнений: {{ $labels.instance }} {{ $labels.mountpoint }}"
+          description: "Заповнено {{ $value | printf \"%.1f\" }} %."
+
+      - alert: DiskWillFillIn24h
+        expr: predict_linear(sysmon_filesystem_avail_bytes[6h], 86400) < 0
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: "Вільне місце вичерпається протягом 24 год: {{ $labels.instance }} {{ $labels.mountpoint }}"
+
+      - alert: DiskSaturated
+        expr: sysmon:disk_busy:percent > 90
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Диск насичений: {{ $labels.instance }} {{ $labels.device }}"
+          description: "Зайнятість {{ $value | printf \"%.1f\" }} %."
+
+      - alert: NetworkErrors
+        expr: rate(sysmon_network_receive_errors_total[5m]) > 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Помилки мережевого інтерфейсу {{ $labels.interface }} на {{ $labels.instance }}"
+
+      - alert: CpuAnomaly
+        # вікно 6 год (калібрування, див. розд. 4): за 1 год стрибок тривалістю ≥ 10 хв сам завищує σ і |z| < 3;
+        # охоронна умова stddev > 1 запобігає діленню на ~0 у «рівні» періоди
+        expr: |
+          abs((sysmon:cpu_utilization:percent - avg_over_time(sysmon:cpu_utilization:percent[6h]))
+              / stddev_over_time(sysmon:cpu_utilization:percent[6h])) > 3
+          and stddev_over_time(sysmon:cpu_utilization:percent[6h]) > 1
+        for: 10m
+        labels: {severity: info}
+        annotations:
+          summary: "Аномальне навантаження CPU на {{ $labels.instance }} (|z| > 3)"
+
+      - alert: HighTemperature
+        expr: max by (instance) (sysmon_temperature_celsius) > 85
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Висока температура: {{ $labels.instance }}"
+          description: "Найгарячіший датчик {{ $labels.instance }} понад 85 °C протягом 5 хв."

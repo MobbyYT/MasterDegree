@@ -1,0 +1,31 @@
+# Конфігурація sysmon-agent
+listen_address: 0.0.0.0        # у продакшні — адреса внутрішнього інтерфейсу
+listen_port: 9110
+cache_ttl_seconds: 1.0
+
+# Доступ лише з адреси сервера Prometheus (порожній список = без обмеження)
+allowed_networks: []           # напр.: ["192.168.1.5/32"]
+
+basic_auth:
+  username: ""                 # напр.: prometheus
+  password_file: ""            # шлях до файлу з паролем (не в репозиторії!)
+
+tls:
+  cert_file: ""
+  key_file: ""
+
+collectors:
+  cpu: true
+  load: true
+  memory: true
+  swap: true
+  filesystem: true
+  disk: true
+  network: true
+  temperature: true
+  processes: true
+  process_details: true   # ендпоінт /processes: назви процесів, що навантажують CPU/пам'ять/диск/мережу.
+                          # Якщо агент доступний у мережі — обмежте allowed_networks/basic_auth або вимкніть (false).
+
+process_top_n: 5
+temperature_refresh_seconds: 15   # Windows: період опитування датчиків температури

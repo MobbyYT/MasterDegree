@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: sysmon
+    folder: Sysmon
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards
